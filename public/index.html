@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Graph Rewards PoC - Knowledge Graphs as Implicit Reward Models</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    .chart-container {
+      position: relative;
+      height: 300px;
+    }
+  </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+  <div class="container mx-auto px-4 py-8">
+    <!-- Header -->
+    <header class="mb-8">
+      <h1 class="text-3xl font-bold text-blue-400">Knowledge Graphs as Implicit Reward Models</h1>
+      <p class="text-gray-400 mt-2">PoC: Path-Derived Signals Enable Compositional Reasoning</p>
+    </header>
+
+    <!-- Controls -->
+    <div class="bg-gray-800 rounded-lg p-6 mb-8">
+      <h2 class="text-xl font-semibold mb-4">Run Benchmark</h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div>
+          <label class="block text-sm text-gray-400 mb-1">Model</label>
+          <select id="modelName" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2">
+            <option value="llama3.2">llama3.2 (Ollama)</option>
+            <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+            <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+            <option value="gpt-4o-mini">gpt-4o-mini</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm text-gray-400 mb-1">Provider</label>
+          <select id="modelProvider" class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2">
+            <option value="ollama">Ollama (Local)</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm text-gray-400 mb-1">Questions</label>
+          <input type="number" id="numQuestions" value="20" min="1" max="100"
+                 class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2">
+        </div>
+        <div class="flex items-end">
+          <button id="runBenchmark"
+                  class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded transition">
+            Run Benchmark
+          </button>
+        </div>
+      </div>
+      <div id="benchmarkStatus" class="mt-4 text-sm text-gray-400 hidden">
+        <span class="inline-block animate-spin mr-2">&#9696;</span>
+        Running benchmark...
+      </div>
+    </div>
+
+    <!-- Summary Stats -->
+    <div id="summaryStats" class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8 hidden">
+      <div class="bg-gray-800 rounded-lg p-4">
+        <p class="text-gray-400 text-sm">Overall Accuracy</p>
+        <p id="statAccuracy" class="text-3xl font-bold text-green-400">-</p>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4">
+        <p class="text-gray-400 text-sm">Avg Path Coverage</p>
+        <p id="statCoverage" class="text-3xl font-bold text-blue-400">-</p>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4">
+        <p class="text-gray-400 text-sm">Avg Reward</p>
+        <p id="statReward" class="text-3xl font-bold text-purple-400">-</p>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4">
+        <p class="text-gray-400 text-sm">Questions Evaluated</p>
+        <p id="statQuestions" class="text-3xl font-bold text-yellow-400">-</p>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+      <!-- Accuracy by Hops -->
+      <div class="bg-gray-800 rounded-lg p-6">
+        <h3 class="text-lg font-semibold mb-4">Accuracy by Hop Count</h3>
+        <p class="text-sm text-gray-400 mb-4">
+          Measures how well the model generalizes to longer reasoning chains (key metric from the paper)
+        </p>
+        <div class="chart-container">
+          <canvas id="hopsChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Accuracy by Difficulty -->
+      <div class="bg-gray-800 rounded-lg p-6">
+        <h3 class="text-lg font-semibold mb-4">Accuracy by Difficulty Level</h3>
+        <p class="text-sm text-gray-400 mb-4">
+          Performance across different complexity levels (1=easy, 5=hard)
+        </p>
+        <div class="chart-container">
+          <canvas id="difficultyChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Reward Components -->
+      <div class="bg-gray-800 rounded-lg p-6">
+        <h3 class="text-lg font-semibold mb-4">Reward Distribution</h3>
+        <p class="text-sm text-gray-400 mb-4">
+          Breakdown of reward components: Binary (correctness) vs Path Alignment
+        </p>
+        <div class="chart-container">
+          <canvas id="rewardChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Model Comparison -->
+      <div class="bg-gray-800 rounded-lg p-6">
+        <h3 class="text-lg font-semibold mb-4">Model Comparison</h3>
+        <p class="text-sm text-gray-400 mb-4">
+          Compare performance across different models (run multiple benchmarks)
+        </p>
+        <div class="chart-container">
+          <canvas id="comparisonChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results Table -->
+    <div class="bg-gray-800 rounded-lg p-6 mb-8">
+      <h3 class="text-lg font-semibold mb-4">Benchmark History</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-gray-400 border-b border-gray-700">
+              <th class="pb-3">Model</th>
+              <th class="pb-3">Provider</th>
+              <th class="pb-3">Accuracy</th>
+              <th class="pb-3">Path Coverage</th>
+              <th class="pb-3">Questions</th>
+              <th class="pb-3">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="benchmarkHistory">
+            <tr>
+              <td colspan="6" class="py-4 text-center text-gray-500">No benchmarks yet. Run one to see results.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Paper Reference -->
+    <div class="bg-gray-800 rounded-lg p-6">
+      <h3 class="text-lg font-semibold mb-4">About This PoC</h3>
+      <p class="text-gray-400 text-sm mb-4">
+        This is a proof-of-concept implementation of the paper
+        <a href="https://arxiv.org/abs/2601.15160" target="_blank" class="text-blue-400 hover:underline">
+          "Knowledge Graphs are Implicit Reward Models: Path-Derived Signals Enable Compositional Reasoning"
+        </a>
+        (Kansal & Jha, Princeton University).
+      </p>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <div>
+          <h4 class="font-semibold text-gray-300 mb-2">Key Concepts:</h4>
+          <ul class="list-disc list-inside text-gray-400 space-y-1">
+            <li><strong>Path Alignment Reward</strong>: Scores model reasoning against KG path entities</li>
+            <li><strong>Binary Correctness</strong>: Asymmetric reward (penalizes errors more)</li>
+            <li><strong>Compositional Reasoning</strong>: Multi-hop inference over knowledge</li>
+          </ul>
+        </div>
+        <div>
+          <h4 class="font-semibold text-gray-300 mb-2">Reward Formula:</h4>
+          <code class="block bg-gray-700 p-3 rounded text-green-400">
+            R_total = R_bin(α=0.1, β=1.0) + R_path(γ₁=1.2, γ₂=0.3)
+          </code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Chart instances
+    let hopsChart, difficultyChart, rewardChart, comparisonChart;
+    const chartColors = {
+      blue: 'rgb(59, 130, 246)',
+      green: 'rgb(34, 197, 94)',
+      purple: 'rgb(168, 85, 247)',
+      yellow: 'rgb(234, 179, 8)',
+      red: 'rgb(239, 68, 68)',
+      gray: 'rgb(107, 114, 128)',
+    };
+
+    // Initialize charts
+    function initCharts() {
+      const defaultOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#9ca3af' }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: '#9ca3af' },
+            grid: { color: '#374151' }
+          },
+          y: {
+            ticks: { color: '#9ca3af' },
+            grid: { color: '#374151' },
+            beginAtZero: true,
+            max: 100
+          }
+        }
+      };
+
+      // Accuracy by Hops
+      hopsChart = new Chart(document.getElementById('hopsChart'), {
+        type: 'bar',
+        data: {
+          labels: ['1-hop', '2-hop', '3-hop', '4-hop', '5-hop'],
+          datasets: [{
+            label: 'Accuracy (%)',
+            data: [0, 0, 0, 0, 0],
+            backgroundColor: chartColors.blue,
+          }]
+        },
+        options: defaultOptions
+      });
+
+      // Accuracy by Difficulty
+      difficultyChart = new Chart(document.getElementById('difficultyChart'), {
+        type: 'bar',
+        data: {
+          labels: ['Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5'],
+          datasets: [{
+            label: 'Accuracy (%)',
+            data: [0, 0, 0, 0, 0],
+            backgroundColor: chartColors.green,
+          }]
+        },
+        options: defaultOptions
+      });
+
+      // Reward Distribution
+      rewardChart = new Chart(document.getElementById('rewardChart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Binary Reward', 'Path Alignment'],
+          datasets: [{
+            data: [50, 50],
+            backgroundColor: [chartColors.purple, chartColors.yellow],
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              labels: { color: '#9ca3af' }
+            }
+          }
+        }
+      });
+
+      // Model Comparison
+      comparisonChart = new Chart(document.getElementById('comparisonChart'), {
+        type: 'bar',
+        data: {
+          labels: [],
+          datasets: [{
+            label: 'Accuracy (%)',
+            data: [],
+            backgroundColor: chartColors.blue,
+          }, {
+            label: 'Path Coverage (%)',
+            data: [],
+            backgroundColor: chartColors.green,
+          }]
+        },
+        options: {
+          ...defaultOptions,
+          indexAxis: 'y',
+        }
+      });
+    }
+
+    // Update charts with benchmark data
+    function updateCharts(run) {
+      const metrics = run.aggregatedMetrics;
+
+      // Update Hops Chart
+      const hopsData = [1, 2, 3, 4, 5].map(h => {
+        const data = metrics.accuracyByHops[h];
+        return data ? data.accuracy * 100 : 0;
+      });
+      hopsChart.data.datasets[0].data = hopsData;
+      hopsChart.update();
+
+      // Update Difficulty Chart
+      const diffData = [1, 2, 3, 4, 5].map(d => {
+        const data = metrics.accuracyByDifficulty[d];
+        return data ? data.accuracy * 100 : 0;
+      });
+      difficultyChart.data.datasets[0].data = diffData;
+      difficultyChart.update();
+
+      // Update Reward Chart
+      const avgBinaryReward = run.results.reduce((sum, r) => sum + Math.abs(r.reward.binary), 0) / run.results.length;
+      const avgPathReward = run.results.reduce((sum, r) => sum + r.reward.pathAlignment, 0) / run.results.length;
+      rewardChart.data.datasets[0].data = [avgBinaryReward, avgPathReward];
+      rewardChart.update();
+    }
+
+    // Update comparison chart with all runs
+    function updateComparisonChart(runs) {
+      const labels = runs.map(r => r.config.modelName);
+      const accuracies = runs.map(r => r.aggregatedMetrics.accuracy * 100);
+      const coverages = runs.map(r => r.aggregatedMetrics.avgPathCoverage * 100);
+
+      comparisonChart.data.labels = labels;
+      comparisonChart.data.datasets[0].data = accuracies;
+      comparisonChart.data.datasets[1].data = coverages;
+      comparisonChart.update();
+    }
+
+    // Update summary stats
+    function updateStats(metrics) {
+      document.getElementById('statAccuracy').textContent = (metrics.accuracy * 100).toFixed(1) + '%';
+      document.getElementById('statCoverage').textContent = (metrics.avgPathCoverage * 100).toFixed(1) + '%';
+      document.getElementById('statReward').textContent = metrics.avgRewardTotal.toFixed(3);
+      document.getElementById('statQuestions').textContent = metrics.totalQuestions;
+      document.getElementById('summaryStats').classList.remove('hidden');
+    }
+
+    // Update benchmark history table
+    function updateHistoryTable(runs) {
+      const tbody = document.getElementById('benchmarkHistory');
+
+      if (runs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-gray-500">No benchmarks yet. Run one to see results.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = runs.map(run => `
+        <tr class="border-b border-gray-700">
+          <td class="py-3">${run.config.modelName}</td>
+          <td class="py-3">${run.config.modelProvider}</td>
+          <td class="py-3 text-green-400">${(run.aggregatedMetrics.accuracy * 100).toFixed(1)}%</td>
+          <td class="py-3 text-blue-400">${(run.aggregatedMetrics.avgPathCoverage * 100).toFixed(1)}%</td>
+          <td class="py-3">${run.aggregatedMetrics.totalQuestions}</td>
+          <td class="py-3 text-gray-400">${new Date(run.timestamp).toLocaleString()}</td>
+        </tr>
+      `).join('');
+    }
+
+    // Fetch and display existing benchmarks
+    async function loadBenchmarks() {
+      try {
+        const response = await fetch('/api/benchmarks');
+        const runs = await response.json();
+
+        updateHistoryTable(runs);
+
+        if (runs.length > 0) {
+          updateCharts(runs[0]);
+          updateStats(runs[0].aggregatedMetrics);
+          updateComparisonChart(runs);
+        }
+      } catch (error) {
+        console.error('Failed to load benchmarks:', error);
+      }
+    }
+
+    // Run a new benchmark
+    async function runBenchmark() {
+      const button = document.getElementById('runBenchmark');
+      const status = document.getElementById('benchmarkStatus');
+
+      button.disabled = true;
+      status.classList.remove('hidden');
+
+      try {
+        const response = await fetch('/api/benchmarks/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            modelName: document.getElementById('modelName').value,
+            modelProvider: document.getElementById('modelProvider').value,
+            numQuestions: parseInt(document.getElementById('numQuestions').value),
+          })
+        });
+
+        const result = await response.json();
+
+        if (response.ok) {
+          updateCharts(result);
+          updateStats(result.aggregatedMetrics);
+          await loadBenchmarks();
+        } else {
+          alert('Benchmark failed: ' + (result.error || 'Unknown error'));
+        }
+      } catch (error) {
+        console.error('Benchmark failed:', error);
+        alert('Benchmark failed: ' + error.message);
+      } finally {
+        button.disabled = false;
+        status.classList.add('hidden');
+      }
+    }
+
+    // Update model options based on provider
+    function updateModelOptions() {
+      const provider = document.getElementById('modelProvider').value;
+      const modelSelect = document.getElementById('modelName');
+
+      const options = {
+        ollama: [
+          { value: 'llama3.2', label: 'llama3.2' },
+          { value: 'llama3.1', label: 'llama3.1' },
+          { value: 'mistral', label: 'mistral' },
+          { value: 'qwen2.5', label: 'qwen2.5' },
+        ],
+        gemini: [
+          { value: 'gemini-1.5-flash', label: 'gemini-1.5-flash' },
+          { value: 'gemini-1.5-pro', label: 'gemini-1.5-pro' },
+          { value: 'gemini-2.0-flash', label: 'gemini-2.0-flash' },
+        ],
+        openai: [
+          { value: 'gpt-4o-mini', label: 'gpt-4o-mini' },
+          { value: 'gpt-4o', label: 'gpt-4o' },
+          { value: 'gpt-4-turbo', label: 'gpt-4-turbo' },
+        ]
+      };
+
+      modelSelect.innerHTML = options[provider].map(opt =>
+        `<option value="${opt.value}">${opt.label}</option>`
+      ).join('');
+    }
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', () => {
+      initCharts();
+      loadBenchmarks();
+
+      document.getElementById('runBenchmark').addEventListener('click', runBenchmark);
+      document.getElementById('modelProvider').addEventListener('change', updateModelOptions);
+    });
+  </script>
+</body>
+</html>

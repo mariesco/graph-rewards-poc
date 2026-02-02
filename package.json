@@ -1,0 +1,33 @@
+{
+  "name": "graph-rewards-poc",
+  "version": "1.0.0",
+  "description": "PoC: Knowledge Graphs as Implicit Reward Models for Compositional Reasoning",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "benchmark": "tsx src/benchmark/run-benchmark.ts",
+    "seed-qa": "tsx src/scripts/seed-qa-data.ts",
+    "db:init": "tsx src/scripts/init-db.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^1.0.0",
+    "@ai-sdk/openai": "^1.0.0",
+    "ai": "^4.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.0",
+    "ollama-ai-provider": "^1.0.0",
+    "pg": "^8.13.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
